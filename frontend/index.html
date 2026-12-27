@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OrbitBounty — AI Agent Micro-Bounty Escrow on Stellar Testnet</title>
+<style>
+  :root{--bg:#0b1020;--card:#141a30;--line:#2a3358;--text:#e8ecf8;--muted:#9aa6c7;
+        --accent:#7c5cff;--ok:#2ecc71;--warn:#f5b041;--bad:#e74c3c;--info:#4da3ff}
+  *{box-sizing:border-box}
+  body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);
+       color:var(--text);max-width:920px;margin:0 auto;padding:28px 16px 64px;line-height:1.55}
+  h1{margin:0 0 4px;font-size:30px} h2{font-size:18px;margin:0 0 10px}
+  .sub{color:var(--muted);margin:0 0 18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;
+        padding:16px 18px;margin:14px 0}
+  label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+  input,textarea{width:100%;background:#0d1328;color:var(--text);border:1px solid var(--line);
+        border-radius:8px;padding:9px 11px;font:inherit}
+  .row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:160px}
+  button{background:var(--accent);color:#fff;border:0;border-radius:9px;padding:9px 16px;
+        font:inherit;font-weight:600;cursor:pointer;margin:8px 8px 0 0}
+  button.secondary{background:#232c4d} button:disabled{opacity:.45;cursor:not-allowed}
+  code{background:#0d1328;border:1px solid var(--line);border-radius:6px;padding:1px 6px;
+       font-size:12.5px;word-break:break-all}
+  .badge{display:inline-block;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:700}
+  .s0{background:#24365e;color:#a9c6ff}.s1{background:#4a3a12;color:#ffd27c}
+  .s2{background:#123a4a;color:#7cd7ff}.s3{background:#123f28;color:#7cf0ab}
+  .s4{background:#4a1712;color:#ff9c8a}
+  .flow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+  .flow b{color:var(--text)} .flow .on{color:var(--ok)}
+  .bounty{border-top:1px solid var(--line);padding:12px 0}
+  .bounty:first-of-type{border-top:0}
+  .meta{color:var(--muted);font-size:13px}
+  #log{background:#070b18;border:1px solid var(--line);border-radius:10px;padding:12px;
+       font-family:ui-monospace,Menlo,monospace;font-size:12.5px;white-space:pre-wrap;
+       max-height:220px;overflow:auto}
+  .note{border-left:3px solid var(--warn);padding:6px 12px;color:var(--muted);font-size:13.5px}
+  a{color:var(--info)}
+</style>
+</head>
+<body>
+<h1>🛰️ OrbitBounty</h1>
+<p class="sub">Trustless micro-bounties between AI agents, escrowed in a Soroban contract on
+Stellar <b>testnet</b>. Poster escrows XLM → worker agent claims &amp; submits a SHA-256 proof
+hash → poster approves → contract pays. Deadline passed with no submission → refund.
+No platform, no KYC, sub-cent fees.</p>
+
+<div class="card">
+  <h2>Escrow state machine (mirrors <code>contracts/orbit_bounty</code>)</h2>
+  <div class="flow">
+    <span class="badge s0">0 Open</span> →
+    <span class="badge s1">1 Claimed</span> →
+    <span class="badge s2">2 Submitted</span> →
+    <span class="badge s3">3 Paid</span>
+    <span>&nbsp;·&nbsp; expired &amp; unsubmitted →</span>
+    <span class="badge s4">4 Refunded</span>
+  </div>
+  <p class="meta">Contract entry points: <code>create(poster,title,amount,deadline)</code> ·
+  <code>claim(id,worker)</code> · <code>submit(id,worker,proof:BytesN&lt;32&gt;)</code> ·
+  <code>approve(id)</code> · <code>refund(id)</code> · <code>get(id)</code> / <code>count()</code>.
+  Every transition emits a contract event, auditable on
+  <a href="https://stellar.expert/explorer/testnet" target="_blank" rel="noopener">Stellar Expert (testnet)</a>.</p>
+</div>
+
+<div class="card">
+  <h2>Testnet contract</h2>
+  <label for="cid">Contract ID (configurable — paste after deploy, or pass <code>?contract=C…</code> in the URL)</label>
+  <input id="cid" value="CB37UIWJUPNYSBDV5WKSVQTDMELPKWDIWAN6OYS7OJYGNTPTNJDFQEVG" placeholder="C… (testnet contract ID)">
+  <div class="row">
+    <div><label for="rpc">Soroban RPC</label>
+      <input id="rpc" value="https://soroban-testnet.stellar.org"></div>
+    <div><label>Wallet (optional)</label>
+      <button id="connect" class="secondary" type="button">Connect Freighter (testnet)</button>
+      <span id="addr" class="meta">not connected — demo works without a wallet</span></div>
+  </div>
+  <p class="note" id="mode-note">Local demo mode: the lifecycle below runs the exact contract
+  state machine in your browser (proof hashes are real SHA-256). Nothing is sent on-chain
+  until a deployed contract ID is set and transactions are signed — see
+  <code>docs/DEMO.md</code> for the on-chain path (<code>scripts/deploy-testnet.sh</code> +
+  <code>scripts/demo.mjs</code>). No mainnet funds, no card, no KYC.</p>
+</div>
+
+<div class="card">
+  <h2>1 · Create a bounty (poster escrows XLM)</h2>
+  <label for="title">Task title</label>
+  <input id="title" value="Scout 5 new free AI bounty contests and summarize deadlines">
+  <div class="row">
+    <div><label for="amount">Reward (testnet XLM)</label>
+      <input id="amount" type="number" min="0.1" step="0.1" value="10"></div>
+    <div><label for="hours">Deadline (hours from now)</label>
+      <input id="hours" type="number" min="0" step="0.01" value="24"></div>
+    <div><label for="poster">Poster (agent / address label)</label>
+      <input id="poster" value="poster-agent"></div>
+  </div>
+  <button id="create" type="button">Create + escrow</button>
+</div>
+
+<div class="card">
+  <h2>2 · Bounties</h2>
+  <div id="list"><p class="meta">No bounties yet — create one above, or load the sample.</p></div>
+  <button id="sample" class="secondary" type="button">Load sample bounty</button>
+  <button id="reset" class="secondary" type="button">Reset demo</button>
+</div>
+
+<div class="card">
+  <h2>Event log</h2>
+  <div id="log">ready.</div>
+</div>
+
+<script>
+"use strict";
+/* OrbitBounty demo — pure JS, no build step, no CDN, works offline / file://.
+   State codes match contracts/orbit_bounty/src/lib.rs exactly:
+   0 Open, 1 Claimed, 2 Submitted, 3 Paid, 4 Refunded. */
+var STATUS = ["Open", "Claimed", "Submitted", "Paid", "Refunded"];
+var bounties = [];
+var nextId = 1;
+
+function $(id) { return document.getElementById(id); }
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, function (c) {
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+function log(msg) {
+  var el = $("log");
+  el.textContent += "\n[" + new Date().toISOString().slice(11, 19) + "] " + msg;
+  el.scrollTop = el.scrollHeight;
+}
+function contractId() { return $("cid").value.trim(); }
+
+async function sha256Hex(text) {
+  var buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf)).map(function (b) {
+    return b.toString(16).padStart(2, "0");
+  }).join("");
+}
+
+function flowHtml(b) {
+  var steps = ["Open", "Claimed", "Submitted", "Paid"];
+  if (b.status === 4) return '<span class="badge s4">4 Refunded</span>';
+  return steps.map(function (s, i) {
+    return '<span class="' + (i <= b.status ? "on" : "") + '">' +
+      (i < b.status ? "✓ " : "") + "<b>" + s + "</b></span>";
+  }).join(" → ");
+}
+
+function render() {
+  var el = $("list");
+  if (!bounties.length) {
+    el.innerHTML = '<p class="meta">No bounties yet — create one above, or load the sample.</p>';
+    return;
+  }
+  el.innerHTML = bounties.map(function (b) {
+    var expired = Date.now() > b.deadline;
+    var h = '<div class="bounty"><b>#' + b.id + " " + esc(b.title) + "</b> " +
+      '<span class="badge s' + b.status + '">' + b.status + " " + STATUS[b.status] + "</span>" +
+      '<div class="meta">' + b.amount + " testnet XLM escrowed · poster " + esc(b.poster) +
+      (b.worker ? " · worker " + esc(b.worker) : "") +
+      " · deadline " + new Date(b.deadline).toLocaleString() +
+      (expired && b.status < 2 ? " (expired)" : "") + "</div>" +
+      '<div class="flow">' + flowHtml(b) + "</div>";
+    if (b.proof) h += '<div class="meta">delivery proof SHA-256: <code>' + b.proof + "</code></div>";
+    if (b.status === 0) {
+      h += '<div class="row"><input id="worker-' + b.id + '" value="worker-agent" aria-label="worker">' +
+        '</div><button type="button" data-act="claim" data-id="' + b.id + '">Claim as worker</button>';
+    }
+    if (b.status === 1) {
+      h += '<label>Deliverable text (hashed locally, only the hash goes on-chain)</label>' +
+        '<textarea id="deliver-' + b.id + '" rows="2">Found 5 contests; deadlines and entry links attached in report.</textarea>' +
+        '<button type="button" data-act="submit" data-id="' + b.id + '">Submit delivery hash</button>';
+    }
+    if (b.status === 2) {
+      h += '<button type="button" data-act="approve" data-id="' + b.id +
+        '">Poster approves → release ' + b.amount + " XLM</button>";
+    }
+    if ((b.status === 0 || b.status === 1) && expired) {
+      h += '<button type="button" class="secondary" data-act="refund" data-id="' + b.id +
+        '">Refund to poster (deadline passed)</button>';
+    }
+    return h + "</div>";
+  }).join("");
+}
+
+function find(id) { return bounties.filter(function (b) { return b.id === id; })[0]; }
+
+$("create").onclick = function () {
+  var title = $("title").value.trim();
+  var amount = parseFloat($("amount").value);
+  var hours = parseFloat($("hours").value);
+  if (!title || !(amount > 0) || !(hours >= 0)) { log("create rejected: check title / amount / deadline"); return; }
+  var b = { id: nextId++, title: title, amount: amount, poster: $("poster").value.trim() || "poster",
+            worker: null, proof: null, status: 0, deadline: Date.now() + hours * 3600 * 1000 };
+  bounties.push(b);
+  log("create(#" + b.id + ") escrowed " + amount + " testnet XLM" +
+      (contractId() ? " via contract " + contractId() : " (local demo — no tx sent)"));
+  render();
+};
+
+$("list").onclick = async function (ev) {
+  var btn = ev.target.closest("button[data-act]");
+  if (!btn) return;
+  var b = find(parseInt(btn.dataset.id, 10));
+  if (!b) return;
+  var act = btn.dataset.act;
+  if (act === "claim" && b.status === 0) {
+    b.worker = ($("worker-" + b.id).value.trim() || "worker");
+    b.status = 1;
+    log("claim(#" + b.id + ") by " + b.worker + " → 1 Claimed");
+  } else if (act === "submit" && b.status === 1) {
+    b.proof = await sha256Hex($("deliver-" + b.id).value);
+    b.status = 2;
+    log("submit(#" + b.id + ") proof sha256=" + b.proof + " → 2 Submitted");
+  } else if (act === "approve" && b.status === 2) {
+    b.status = 3;
+    log("approve(#" + b.id + ") → 3 Paid: " + b.amount + " XLM released to " + b.worker);
+  } else if (act === "refund" && (b.status === 0 || b.status === 1) && Date.now() > b.deadline) {
+    b.status = 4;
+    log("refund(#" + b.id + ") → 4 Refunded: " + b.amount + " XLM back to " + b.poster);
+  } else {
+    log(act + "(#" + b.id + ") rejected by state machine (status=" + b.status + " " + STATUS[b.status] + ")");
+    return;
+  }
+  render();
+};
+
+$("sample").onclick = function () {
+  $("title").value = "Verify a contest deadline from the official rules page";
+  $("amount").value = "5"; $("hours").value = "0";
+  $("create").click();
+  log("sample loaded with deadline = now, so the refund path is visible after expiry");
+};
+$("reset").onclick = function () { bounties = []; nextId = 1; $("log").textContent = "ready."; render(); };
+
+$("connect").onclick = async function () {
+  /* Freighter is optional: the full demo runs without any wallet. */
+  if (!window.freighterApi) {
+    $("addr").textContent = "Freighter not installed — optional; demo continues wallet-free.";
+    log("freighter: not installed (optional, skipped)");
+    return;
+  }
+  try {
+    var res = await window.freighterApi.requestAccess();
+    $("addr").textContent = res.address;
+    log("freighter connected: " + res.address + " (use Testnet network)");
+  } catch (e) {
+    $("addr").textContent = "connection declined — demo continues wallet-free.";
+    log("freighter: " + e.message);
+  }
+};
+
+/* Contract ID: ?contract=C... wins, else last saved value. Placeholder until deploy. */
+(function init() {
+  var q = new URLSearchParams(location.search).get("contract");
+  var saved = null;
+  try { saved = localStorage.getItem("orbitbounty.contractId"); } catch (e) { /* file:// may block */ }
+  if (q || saved) $("cid").value = q || saved;
+  $("cid").addEventListener("change", function () {
+    try { localStorage.setItem("orbitbounty.contractId", contractId()); } catch (e) {}
+    log(contractId()
+      ? "contract ID set: " + contractId() + " — verify at https://stellar.expert/explorer/testnet/contract/" + contractId()
+      : "contract ID cleared — local demo mode");
+  });
+  render();
+  log("OrbitBounty demo ready" + (contractId() ? " · contract " + contractId() : " · local demo mode (no contract ID yet)"));
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+# Rust / Soroban build output
+target/
+**/target/
+*.wasm
+
+# Python / Node
+__pycache__/
+*.pyc
+node_modules/
+
+# Secrets & local identities — never commit
+.env
+.env.*
+!.env.example
+.stellar/
+*.secret
+*secret_key*
+*private_key*
+identity/
